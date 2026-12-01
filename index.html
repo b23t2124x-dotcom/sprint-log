@@ -130,11 +130,14 @@
         <div class="chips" id="mKind" role="group" aria-label="ランメニューの種類"></div>
       </div>
       <label class="f" id="mKindNameWrap" hidden>種類の名前<input id="mKindName" maxlength="20" placeholder="例：ミニハードル走"></label>
-      <div class="chips" id="mDist" role="group" aria-label="距離"></div>
+      <div class="f">距離（よく使う距離）
+        <div class="chips" id="mDist" role="group" aria-label="よく使う距離"></div>
+      </div>
       <div class="row">
-        <label class="f grow">距離 (m)　250+50 のように区間も書けます<input class="num" id="mDistIn" inputmode="text" value="150" maxlength="30"></label>
+        <label class="f grow">このメニューの距離（m）<input class="num" id="mDistIn" inputmode="text" value="150" maxlength="30" aria-describedby="mDistHint"></label>
         <button type="button" class="btn self-end" id="mPlus" aria-label="区間を足す">＋区間</button>
       </div>
+      <p class="hint" id="mDistHint">ボタンで選ぶとここに入ります。直接書いたり、250+50 のように区間を足したりもできます。</p>
       <div class="row">
         <div class="f">本数
           <div class="stepper"><button type="button" data-step="reps" data-d="-1" aria-label="本数を減らす">−</button><input class="num stepnum" id="mReps" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" value="3" aria-label="本数（1〜20）"><button type="button" data-step="reps" data-d="1" aria-label="本数を増やす">＋</button></div>
