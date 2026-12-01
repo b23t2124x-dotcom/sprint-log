@@ -286,9 +286,7 @@
       <button type="button" class="chip" data-k="body" aria-pressed="true">日記</button>
       <button type="button" class="chip" data-k="cond" aria-pressed="false">天気・疲労度</button>
       <button type="button" class="chip" data-k="venue" aria-pressed="false">会場・練習会</button>
-      <button type="button" class="chip" data-k="tags" aria-pressed="true">ハッシュタグ</button>
     </div>
-    <label class="f">ハッシュタグ<input id="pTags" value="#陸上 #短距離" maxlength="100"></label>
     <textarea id="pText" class="tall" maxlength="5000"></textarea>
     <div class="row between">
       <span class="counter num" id="pCount">0 / 280</span>
@@ -298,11 +296,15 @@
       <button type="button" class="btn primary grow" id="saveBtn">保存</button>
       <a class="btn x grow" id="xBtn" href="https://x.com/intent/post" target="_blank" rel="noopener noreferrer">保存してXでポスト</a>
     </div>
+    <div class="stack" id="replyBox" hidden>
+      <p class="hint" id="splitNote"></p>
+      <div id="partList" class="stack"></div>
+    </div>
     <div class="row">
       <button type="button" class="btn small" id="copyBtn">文をコピー</button>
       <button type="button" class="btn small" id="newBtn">新しく書く</button>
     </div>
-    <p class="hint">Xの投稿画面が文の入った状態で開きます。投稿ボタンはX側で押してください。日本語は1文字2カウントで、280カウント（約140字）までです。</p>
+    <p class="hint">Xの投稿画面が文の入った状態で開きます。投稿ボタンはX側で押してください。日本語は1文字2カウントで、280カウント（約140字）までです。超えたときは自動で分けて、続きをリプライで投稿できるようにします。</p>
   </div>
 </section>
 

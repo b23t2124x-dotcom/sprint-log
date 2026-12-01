@@ -221,6 +221,7 @@ function sanitizeEntry(e) {
     weather: WEATHER.includes(e.weather) ? e.weather : "", temp: str(e.temp, 6), wind: str(e.wind, 80), windAuto: e.windAuto === true, wx,
     fatigue: fat ? Math.round(fat) : null, cond: COND.some(([k]) => k === e.cond) ? e.cond : "",
     body: str(e.body, 5000), post: str(e.post, 5000), postManual: e.postManual === true,
+    postParts: Array.isArray(e.postParts) ? e.postParts.slice(0, 20).map((t) => str(t, 2000)).filter(Boolean) : [],
     createdAt: numIn(e.createdAt, 0, 1e14) || 0, updatedAt: numIn(e.updatedAt, 0, 1e14) || 0,
   };
 }
@@ -402,7 +403,6 @@ function buildDiary() {
     savePostPrefs();
     updatePost();
   });
-  $("#pTags").addEventListener("input", () => { savePostPrefs(); updatePost(); });
   $("#pText").addEventListener("input", () => {
     F.postManual = true; F.post = $("#pText").value; $("#pReset").hidden = false; updateCount(); updateXLink();
   });
@@ -418,11 +418,10 @@ function buildDiary() {
     try { await navigator.clipboard.writeText($("#pText").value); toast("コピーしました"); }
     catch (e) { $("#pText").select(); toast("選択しました。長押しでコピーしてください"); }
   });
-  $("#newBtn").addEventListener("click", () => { M.withTime = false; renderTimeInputs(); loadForm(blankEntry()); window.scrollTo(0, 0); });
+  $("#newBtn").addEventListener("click", () => { replyUrls = {}; M.withTime = false; renderTimeInputs(); loadForm(blankEntry()); window.scrollTo(0, 0); });
   const pp = lsGet(LS_POST, null);
   if (pp && typeof pp === "object") {
     $$("#pOpts .chip").forEach((c) => { if (typeof pp[c.dataset.k] === "boolean") c.setAttribute("aria-pressed", pp[c.dataset.k] ? "true" : "false"); });
-    if (typeof pp.tags === "string") $("#pTags").value = pp.tags.slice(0, 100);
   }
 }
 function afterSave(ok) {
@@ -432,7 +431,7 @@ function afterSave(ok) {
   toast(marks.includes("PB") ? "保存しました。PB更新です！" : marks.includes("SB") ? "保存しました。SB更新です" : "保存しました");
 }
 function savePostPrefs() {
-  const o = { tags: $("#pTags").value };
+  const o = {};
   $$("#pOpts .chip").forEach((c) => { o[c.dataset.k] = c.getAttribute("aria-pressed") === "true"; });
   lsSet(LS_POST, o);
 }
@@ -463,6 +462,7 @@ function readForm() {
   updatePost();
 }
 function loadForm(e) {
+  if (!F || F.id !== e.id) replyUrls = {};
   F = clone(e);
   $("#fDate").value = F.date; $("#fTime").value = F.time || ""; $("#fTimeEnd").value = F.timeEnd || ""; $("#fTemp").value = F.temp || ""; $("#fWind").value = F.wind || "";
   $("#fBody").value = F.body || ""; $("#fMeet").value = F.meet || "";
@@ -480,21 +480,99 @@ function loadForm(e) {
   updatePost();
 }
 function opt(k) { const c = $(`#pOpts .chip[data-k="${k}"]`); return c && c.getAttribute("aria-pressed") === "true"; }
-function autoPost() {
-  const L = [headLine(F, opt("venue"))];
-  if (F.races.length) L.push(F.races.map((x, i) => raceLine(x, raceMark(F, i))).join("\n"));
+// 投稿文の「項目」。lines は改行で、項目どうしは空行でつなぐ。byLine の項目（メニュー）は1行単位で分けてよい
+function autoSections() {
+  const S2 = [{ lines: [headLine(F, opt("venue"))] }];
+  if (F.races.length) S2.push({ lines: F.races.map((x, i) => raceLine(x, raceMark(F, i))), byLine: true });
   if (opt("menu")) {
     const lines = flowLines(F, true);
-    if (lines.length) L.push(lines.join("\n"));
+    if (lines.length) S2.push({ lines, byLine: true });
   }
   if (opt("cond")) {
     const c = [F.weather, F.temp ? F.temp + "℃" : "", F.wind, F.fatigue ? "疲労度" + F.fatigue : "", F.cond ? "調子" + F.cond : ""].filter(Boolean).join(" ");
-    if (c) L.push(c);
+    if (c) S2.push({ lines: [c] });
   }
-  if (opt("body") && F.body.trim()) L.push(F.body.trim());
-  if (opt("tags") && $("#pTags").value.trim()) L.push($("#pTags").value.trim());
-  return L.join("\n\n");
+  if (opt("body") && F.body.trim()) S2.push({ lines: [F.body.trim()] });
+  return S2;
 }
+function autoPost() { return autoSections().map((x) => x.lines.join("\n")).join("\n\n"); }
+
+/* ---------- 280カウントを超えたときの分け方 ----------
+   ・281カウント目が入る項目から後ろを、まるごと次の投稿（リプライ）へ
+   ・メニューは1行単位で分ける（入る行までは前に残す）
+   ・1つの項目だけで入りきらないときは、改行か「。」で区切る
+   ・分けたときは各投稿の最後に (1/2) を付け、その文字数も引いて判定する */
+const X_MAX = 280;
+function markText(i, n) { return "\n(" + i + "/" + n + ")"; }
+// 1つの文を、改行→「。」→文字の順に、limit 以内のかたまりへ分ける
+function splitPiece(text, limit) {
+  if (xLen(text) <= limit) return [text];
+  const units = [];
+  text.split("\n").forEach((ln, i, a) => {
+    const seps = ln.match(/[^。]+。?|。/g) || [ln];
+    seps.forEach((u, j) => units.push(u + (j === seps.length - 1 && i < a.length - 1 ? "\n" : "")));
+  });
+  const out = [];
+  let cur = "";
+  const push = () => { if (cur.trim()) out.push(cur.replace(/\n+$/, "")); cur = ""; };
+  units.forEach((u) => {
+    if (xLen(cur + u) <= limit) { cur += u; return; }
+    push();
+    if (xLen(u) <= limit) { cur = u; return; }
+    let piece = ""; // それでも長い1文は、文字で切る
+    for (const ch of u) { if (xLen(piece + ch) > limit) { out.push(piece); piece = ""; } piece += ch; }
+    cur = piece;
+  });
+  push();
+  return out;
+}
+function packSections(sections, limit) {
+  const parts = [];
+  let cur = "";
+  const fits = (t) => xLen(t) <= limit;
+  const add = (t, sep) => (cur ? cur + sep + t : t);
+  const close = () => { if (cur) parts.push(cur); cur = ""; };
+  sections.forEach((sec) => {
+    const whole = sec.lines.join("\n");
+    if (fits(add(whole, "\n\n"))) { cur = add(whole, "\n\n"); return; }
+    if (sec.byLine) {
+      // メニュー：入る行までは今の投稿に残し、残りの行は次の投稿へ
+      let first = true;
+      sec.lines.forEach((ln) => {
+        const sep = first ? "\n\n" : "\n";
+        if (fits(add(ln, cur ? sep : ""))) { cur = add(ln, sep); first = false; return; }
+        close(); first = false;
+        if (fits(ln)) { cur = ln; return; }
+        const ps = splitPiece(ln, limit);
+        ps.slice(0, -1).forEach((x) => parts.push(x));
+        cur = ps[ps.length - 1];
+      });
+      return;
+    }
+    // それ以外：項目ごと次の投稿へ。1つで入りきらなければ中で区切る
+    close();
+    if (fits(whole)) { cur = whole; return; }
+    const ps = splitPiece(whole, limit);
+    ps.slice(0, -1).forEach((x) => parts.push(x));
+    cur = ps[ps.length - 1];
+  });
+  close();
+  return parts;
+}
+function splitPost(sections) {
+  const full = sections.map((x) => x.lines.join("\n")).join("\n\n");
+  if (xLen(full) <= X_MAX) return [full];
+  let n = 2, parts = [];
+  for (let k = 0; k < 4; k++) { // 番号の桁数が変わったら、もう一度計算
+    parts = packSections(sections, X_MAX - xLen(markText(n, n)));
+    if (parts.length === n) break;
+    n = Math.max(2, parts.length);
+  }
+  return parts.map((t, i) => t + markText(i + 1, parts.length));
+}
+// 手で書き換えた文は、空行で区切られたまとまりを「項目」として分ける
+function manualSections(text) { return text.split(/\n{2,}/).filter((t) => t.trim()).map((t) => ({ lines: [t] })); }
+function currentParts() { return splitPost(F.postManual ? manualSections(F.post) : autoSections()); }
 function updatePost() {
   if (!F) return;
   if (!F.postManual) { F.post = autoPost(); $("#pText").value = F.post; $("#pReset").hidden = true; }
@@ -504,14 +582,40 @@ function updatePost() {
   updateCount();
   updateXLink();
 }
+let replyUrls = {};
+function renderParts() {
+  F.postParts = currentParts();
+  const n = F.postParts.length;
+  $("#replyBox").hidden = n < 2;
+  $("#xBtn").textContent = n < 2 ? "保存してXでポスト" : `保存して 1/${n} をXでポスト`;
+  if (n < 2) { $("#partList").innerHTML = ""; return; }
+  $("#splitNote").textContent = `280カウントを超えたので ${n} つに分けました。1/${n} を投稿したら、その投稿のURLをコピーして下に貼り、続きをリプライで投稿してください。`;
+  $("#partList").innerHTML = F.postParts.map((t, i) => `<div class="part"><div class="row between"><b>${i + 1}/${n}</b><span class="hint num">${xLen(t)} / 280</span></div><div class="parttext">${esc(t)}</div>${i === 0 ? "" : `<label class="f">${i}/${n} の投稿のURL<input id="pu${i}" inputmode="url" maxlength="200" placeholder="https://x.com/.../status/..." value="${esc(replyUrls[i] || "")}"></label><div class="row"><a class="btn x grow disabled" id="pr${i}" target="_blank" rel="noopener noreferrer" aria-disabled="true">${i + 1}/${n} をリプライで投稿</a><button type="button" class="btn small" data-copy="${i}">この文をコピー</button></div>`}</div>`).join("");
+  F.postParts.forEach((t, i) => {
+    if (i === 0) return;
+    const inp = $("#pu" + i), a = $("#pr" + i);
+    const sync = () => {
+      replyUrls[i] = inp.value;
+      // URL から投稿のID（数字）だけを取り出す
+      const m = inp.value.match(/(?:x|twitter)\.com\/[^/\s]+\/status(?:es)?\/(\d{5,25})/) || inp.value.trim().match(/^(\d{5,25})$/);
+      if (m) { a.href = xUrl(t) + "&in_reply_to=" + m[1]; a.classList.remove("disabled"); a.removeAttribute("aria-disabled"); }
+      else { a.removeAttribute("href"); a.classList.add("disabled"); a.setAttribute("aria-disabled", "true"); }
+    };
+    inp.addEventListener("input", sync);
+    sync();
+  });
+  $$("#partList [data-copy]").forEach((b) => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(F.postParts[Number(b.dataset.copy)]); toast("コピーしました"); } catch (e) { toast("コピーできませんでした"); }
+  }));
+}
 function updateCount() {
   const n = xLen($("#pText").value);
   const c = $("#pCount");
-  c.textContent = n + " / 280" + (n > 280 ? "　長すぎます" : "");
+  c.textContent = n + " / 280" + (n > 280 ? "　分けて投稿します" : "");
   c.classList.toggle("over", n > 280);
 }
 function xUrl(text) { return "https://x.com/intent/post?text=" + encodeURIComponent(text); }
-function updateXLink() { $("#xBtn").href = xUrl($("#pText").value); }
+function updateXLink() { renderParts(); $("#xBtn").href = xUrl(F.postParts[0] || ""); }
 
 // ±の間の数字を押すとキーボードで書き換えられるようにする
 function bindStepInput(sel, lo, hi, apply) {
@@ -957,7 +1061,7 @@ function renderLog() {
       ${lines.length ? `<div class="menu num">${lines.map(esc).join("<br>")}</div>` : ""}
       ${meta ? `<div class="hint">${esc(meta)}</div>` : ""}
       ${e.body ? `<div class="body">${esc(e.body)}</div>` : ""}
-      <div class="row"><button type="button" class="btn small" data-edit="${esc(e.id)}">編集</button><a class="btn small" href="${esc(xUrl(e.post || ""))}" target="_blank" rel="noopener noreferrer">Xでポスト</a><button type="button" class="btn small danger" data-del="${esc(e.id)}">${pendingDel === e.id ? "本当に削除する" : "削除"}</button></div></div>`;
+      <div class="row"><button type="button" class="btn small" data-edit="${esc(e.id)}">編集</button><a class="btn small" href="${esc(xUrl((e.postParts && e.postParts[0]) || e.post || ""))}" target="_blank" rel="noopener noreferrer">${e.postParts && e.postParts.length > 1 ? "Xでポスト（1/" + e.postParts.length + "）" : "Xでポスト"}</a><button type="button" class="btn small danger" data-del="${esc(e.id)}">${pendingDel === e.id ? "本当に削除する" : "削除"}</button></div></div>`;
   }).join("") : `<p class="hint">まだ記録がありません。「日記」タブで練習を書いて保存すると、ここに並びます。</p>`;
   $$("[data-edit]").forEach((b) => b.addEventListener("click", () => {
     const e = S.entries.find((x) => x.id === b.dataset.edit);
