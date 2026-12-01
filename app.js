@@ -528,12 +528,13 @@ function splitPiece(text, limit) {
 }
 function packSections(sections, limit) {
   const parts = [];
-  let cur = "";
+  let cur = "", hasMenu = false; // hasMenu：今の投稿にメニュー（か試合結果）が入っているか
   const fits = (t) => xLen(t) <= limit;
   const add = (t, sep) => (cur ? cur + sep + t : t);
   const close = () => { if (cur) parts.push(cur); cur = ""; };
   sections.forEach((sec) => {
     const whole = sec.lines.join("\n");
+    if (sec.byLine) hasMenu = true;
     if (fits(add(whole, "\n\n"))) { cur = add(whole, "\n\n"); return; }
     if (sec.byLine) {
       // メニュー：入る行までは今の投稿に残し、残りの行は次の投稿へ
@@ -547,6 +548,19 @@ function packSections(sections, limit) {
         ps.slice(0, -1).forEach((x) => parts.push(x));
         cur = ps[ps.length - 1];
       });
+      return;
+    }
+    // メニューがない日：1つ目が見出しだけにならないよう、日記などは今の投稿から書き始めて続きを次へ
+    const room = limit - xLen(cur + "\n\n");
+    if (cur && !hasMenu && parts.length === 0 && room >= 20) {
+      const first = splitPiece(whole, room)[0];
+      cur = add(first, "\n\n");
+      close();
+      const rest = whole.slice(first.length).replace(/^\n+/, "");
+      if (!rest) return;
+      const ps = splitPiece(rest, limit);
+      ps.slice(0, -1).forEach((x) => parts.push(x));
+      cur = ps[ps.length - 1];
       return;
     }
     // それ以外：項目ごと次の投稿へ。1つで入りきらなければ中で区切る
