@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f1720">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="スタート反応">
+<title>スタート反応計</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="start.css">
+</head>
+<body data-state="idle">
+<header class="top">
+  <h1>スタート反応計</h1>
+  <a class="link" href="../">練習日誌へ</a>
+</header>
+
+<main>
+  <section class="panel" aria-live="polite">
+    <div class="state" id="state">待機中</div>
+    <div class="rt num" id="rt">—</div>
+    <div class="sub" id="sub">スマホをブロックの真ん中のレールの後ろに置いて、スタートを押してください</div>
+  </section>
+
+  <div class="controls">
+    <button type="button" class="btn go" id="startBtn">スタート</button>
+    <button type="button" class="btn ghost" id="stopBtn" disabled>中止</button>
+  </div>
+
+  <section class="card" id="waveCard" hidden>
+    <h2>動きの記録<small>赤い線が号砲、青い線が動き出し</small></h2>
+    <canvas id="wave" width="680" height="220" aria-label="号砲の前後の加速度のグラフ"></canvas>
+    <p class="hint" id="waveNote"></p>
+  </section>
+
+  <section class="card">
+    <h2>記録</h2>
+    <div class="stats">
+      <div class="stat"><div class="v num" id="sAvg">—</div><div class="k">直近10回の平均</div></div>
+      <div class="stat"><div class="v num" id="sBest">—</div><div class="k">ベスト</div></div>
+      <div class="stat"><div class="v num" id="sFs">0</div><div class="k">フライング</div></div>
+    </div>
+    <div id="history" class="list"></div>
+    <div class="row"><button type="button" class="btn small danger" id="clearBtn">記録をすべて消す</button></div>
+  </section>
+
+  <section class="card" id="settings">
+    <h2>設定</h2>
+    <h3>合図の声</h3>
+    <div class="chips" id="voice" role="group" aria-label="合図の声">
+      <button type="button" class="chip" data-v="ja" aria-pressed="true">日本語（位置について・用意）</button>
+      <button type="button" class="chip" data-v="en" aria-pressed="false">英語（On your marks・Set）</button>
+      <button type="button" class="chip" data-v="beep" aria-pressed="false">声なし（ピッという音）</button>
+    </div>
+
+    <div class="grid">
+      <div class="field"><span>スタートを押してから「位置について」まで（秒）</span>
+        <div class="stepper"><button type="button" data-k="prep" data-d="-5" aria-label="5秒減らす">−</button><input class="num" id="prep" inputmode="numeric" maxlength="3"><button type="button" data-k="prep" data-d="5" aria-label="5秒増やす">＋</button></div></div>
+      <div class="field"><span>「位置について」から「用意」まで（秒）</span>
+        <div class="stepper"><button type="button" data-k="marks" data-d="-1" aria-label="1秒減らす">−</button><input class="num" id="marks" inputmode="numeric" maxlength="3"><button type="button" data-k="marks" data-d="1" aria-label="1秒増やす">＋</button></div></div>
+      <div class="field"><span>「用意」から号砲まで：最短（秒）</span>
+        <div class="stepper"><button type="button" data-k="holdMin" data-d="-0.1" aria-label="0.1秒減らす">−</button><input class="num" id="holdMin" inputmode="decimal" maxlength="4"><button type="button" data-k="holdMin" data-d="0.1" aria-label="0.1秒増やす">＋</button></div></div>
+      <div class="field"><span>「用意」から号砲まで：最長（秒）</span>
+        <div class="stepper"><button type="button" data-k="holdMax" data-d="-0.1" aria-label="0.1秒減らす">−</button><input class="num" id="holdMax" inputmode="decimal" maxlength="4"><button type="button" data-k="holdMax" data-d="0.1" aria-label="0.1秒増やす">＋</button></div></div>
+    </div>
+    <p class="hint">号砲までの時間は、最短と最長のあいだで毎回ランダムに決まります。同じにしたいときは、最短と最長を同じ値にしてください。</p>
+
+    <h3>感度</h3>
+    <div class="chips" id="sens" role="group" aria-label="感度">
+      <button type="button" class="chip" data-v="low" aria-pressed="false">低い（誤検出が多いとき）</button>
+      <button type="button" class="chip" data-v="mid" aria-pressed="true">ふつう</button>
+      <button type="button" class="chip" data-v="high" aria-pressed="false">高い（検出されないとき）</button>
+    </div>
+    <div class="row">
+      <button type="button" class="btn small" id="testBtn">動きのテスト</button>
+      <span class="hint">ブロックに置いたまま押し、足でブロックを押すと反応するか確かめられます。</span>
+    </div>
+    <div id="meterBox" hidden>
+      <div class="meter"><i id="meter"></i><b id="meterTh"></b></div>
+      <p class="hint" id="meterNote">静かにしていると灰色、動きを感じると青くなります。</p>
+    </div>
+
+    <h3>補正</h3>
+    <div class="field"><span>表示する反応時間に足す値（ミリ秒、−200〜+200）</span>
+      <div class="stepper"><button type="button" data-k="offset" data-d="-5" aria-label="5ミリ秒減らす">−</button><input class="num" id="offset" inputmode="numeric" maxlength="4"><button type="button" data-k="offset" data-d="5" aria-label="5ミリ秒増やす">＋</button></div></div>
+    <p class="hint">スロー動画などで正しい反応時間が分かったときに、ずれを合わせるための値です。ふだんは0のままで大丈夫です。</p>
+
+    <h3>音量</h3>
+    <input type="range" id="volume" min="0" max="100" value="100" aria-label="号砲の音量">
+    <div class="row"><button type="button" class="btn small" id="soundBtn">号砲の音を試す</button></div>
+  </section>
+
+  <section class="card note">
+    <h2>使い方と注意</h2>
+    <ul>
+      <li>スマホはスターティングブロックの真ん中のレールの後ろの方に、画面を上にして置きます。すべらないよう、ゴムバンドなどで留めるのがおすすめです。</li>
+      <li>号砲はスマホ本体のスピーカーで鳴らしてください。Bluetoothのイヤホンやスピーカーは音が遅れるので、正しく測れません。</li>
+      <li>初めて使うときは、動きのセンサを使う許可を求められます。「許可」を押してください。</li>
+      <li>反応時間は練習用の目安です。公式の計測器とは仕組みが違い、数十ミリ秒ずれることがあります。同じ置き方で測って、自分の変化を見るのに使ってください。</li>
+      <li>号砲から0.100秒未満で動き出すと、ルールと同じくフライングと表示します。</li>
+    </ul>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="detect.js"></script>
+<script src="start.js"></script>
+</body>
+</html>
